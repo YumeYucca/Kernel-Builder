@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "shellAbi": 1,
+  "shellAbi": 2,
   "defaultKernel": "alpha",
   "abis": ["arm64-v8a"],
   "patches": "patches/common",
