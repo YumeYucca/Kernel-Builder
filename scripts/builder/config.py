@@ -157,7 +157,17 @@ def validate_config(args: argparse.Namespace) -> None:
             if channel["suffix"] == f"-{channel['id']}":
                 channel["suffix"] = ""
     for channel in channels:
-        channel["patches"] = patches
+        extra_patches = channel.get("patches")
+        if extra_patches is not None:
+            if (
+                not isinstance(extra_patches, str)
+                or not extra_patches.startswith("patches/")
+                or not (Path(args.config).parent / extra_patches).is_dir()
+            ):
+                error(f"Invalid channel patch directory: {channel.get('id')}")
+            channel["patches"] = f"{patches},{extra_patches}"
+        else:
+            channel["patches"] = patches
 
     if mode == "official":
         # The official feed is a stable URL. Every run updates the fixed

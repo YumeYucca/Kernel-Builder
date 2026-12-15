@@ -34,7 +34,8 @@
       "ref": "Alpha",
       "suffix": "",
       "buildTags": "foss,with_gvisor,cmfa",
-      "capabilities": []
+      "capabilities": [],
+      "patches": "patches/smart"
     },
     {
       "id": "ebpf",

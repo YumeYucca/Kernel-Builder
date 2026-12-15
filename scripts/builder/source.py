@@ -85,15 +85,18 @@ def fetch_source(args: argparse.Namespace) -> None:
     command(["git", "-C", str(target), "remote", "set-url", "origin", args.repository])
 
 def apply_patches(args: argparse.Namespace) -> None:
-    source = Path(args.source)
     target = Path(args.target)
     target.mkdir(parents=True, exist_ok=True)
-    for entry in source.iterdir():
-        destination = target / entry.name
-        if entry.is_dir():
-            shutil.copytree(entry, destination, dirs_exist_ok=True)
-        else:
-            shutil.copy2(entry, destination)
+    for raw_source in args.source.split(","):
+        source = Path(raw_source)
+        if not source.is_dir():
+            error(f"Missing patch directory: {source}")
+        for entry in source.iterdir():
+            destination = target / entry.name
+            if entry.is_dir():
+                shutil.copytree(entry, destination, dirs_exist_ok=True)
+            else:
+                shutil.copy2(entry, destination)
 
 def resolve_go_dependencies(args: argparse.Namespace) -> None:
     module_dir = Path(args.root, "lib/native/go")
