@@ -448,7 +448,7 @@ jobs:
           compression-level: 0
 
   publish-release:
-    name: Publish GitHub prerelease
+    name: Publish GitHub release
     needs: [validate-config, package-release]
     runs-on: ubuntu-latest
     steps:
