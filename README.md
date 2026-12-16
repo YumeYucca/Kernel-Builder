@@ -1,13 +1,12 @@
 # Kernel-Builder
 
-Kernel-Builder independently builds and publishes verified Android `arm64-v8a` mihomo kernels for YumeBox.
+Thin CI runner that checks out `YumeYucca/YumeBox` and builds/publishes verified Android `arm64-v8a` proxy kernels for YumeBox.
 
-YumeBox reads the official index from the fixed `kernel` Release at [`kernel/download/kernel-index.json`](https://github.com/YumeYucca/Kernel-Builder/releases/download/kernel/kernel-index.json). Official Releases contain only `kernel-index.json` and the four `kernel-*.so.xz` assets; no Release notes or temporary files are uploaded.
+All channel definitions (`kernel/channels.json`), patches (`kernel/patches/`), adapters (`kernel/adapters/`), manifest schema (`kernel/manifest.schema.json`), packaging scripts (`kernel/builder/`), and tests (`kernel/tests/`) live in the main `YumeBox` repository under `kernel/`.
 
-The workflow has a manual `workflow_dispatch` trigger with only two inputs: `release_mode` and `kernel_repository`. Official mode ignores the repository input and builds the configured `alpha`, `meta`, `smart`, and `ebpf` channels. Custom mode uses the submitted repository URL with the configured branch and patch set, builds one channel named `custom`, and derives its version and unique Release tag automatically. The custom Release publishes only `kernel-plugin.zip`; after extraction it contains the same `kernel-index.json` and verified kernel archive format as an official build.
+This repository only holds:
 
-Custom manifests include the builder repository, workflow, run id, commit, and `kernel-plugin-v1` format marker. APP integrations should accept custom packages only when these fields point to the certified workflow format and should verify archive contents, SHA-256, ABI, and source metadata before loading the core. These fields identify the workflow but are not a cryptographic signature, so a hostile-input client should additionally allowlist trusted builder repositories or verify GitHub artifact attestations.
+- `.env` / `.env.example`: Release and toolchain pin overrides (`TEMPLATE_REPOSITORY`, `TEMPLATE_REF`, NDK/Go/Rust versions, release tag).
+- `.github/workflows/build-kernels.yml`: Checks out YumeBox and executes `yumebox/kernel/builder/kernel_builder.py` and `yumebox/scripts/native-build.py` to build, verify, compress, and publish all seven official kernels (`alpha`, `meta`, `smart`, `ebpf`, `concord`, `clash-rs`, `meow-rs`) or one custom kernel release.
 
-The builder uses YumeBox's native build template for the CGO adapter and launcher. The builder workflow and release packaging are implemented in Python; it does not build the APK or duplicate those sources.
-
-Release versions are derived from the locked upstream commit (`<channel>-<commit>`), so template branch suffixes cannot produce duplicate values such as `ebpf-ebpf-<commit>`. Upstream commits are resolved once and fetched by SHA, and packaging hashes/compresses cores as streams for faster, lower-memory releases.
+Official releases roll into the single `kernel` tag: every run replaces the kernel assets in place, updates `RELEASE_NOTES.md`, and carries forward cumulative download counts in `kernel-download-stats.json` so statistics survive asset replacement.
