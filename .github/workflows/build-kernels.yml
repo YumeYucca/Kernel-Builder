@@ -92,10 +92,10 @@ jobs:
           python-version: "3.12"
 
       - id: config
-        name: Parse .env and yumebox/kernel/channels.json
+        name: Parse .env and yumebox/android/kernel/channels.json
         run: >-
-          python3 yumebox/kernel/builder/kernel_builder.py validate-config
-          --env .env --config yumebox/kernel/channels.json
+          python3 yumebox/android/kernel/builder/kernel_builder.py validate-config
+          --env .env --config yumebox/android/kernel/channels.json
           --github-output "$GITHUB_OUTPUT"
 
   detect-upstream:
@@ -127,7 +127,7 @@ jobs:
           KERNEL_REF: ${{ matrix.channel.ref }}
           KERNEL_REPOSITORY_TOKEN: ${{ secrets.KERNEL_REPOSITORY_TOKEN }}
         run: >-
-          python3 yumebox/kernel/builder/kernel_builder.py detect-upstream
+          python3 yumebox/android/kernel/builder/kernel_builder.py detect-upstream
           --channel-id "$CHANNEL_ID" --repository "$KERNEL_REPOSITORY"
           --ref "$KERNEL_REF" --token "$KERNEL_REPOSITORY_TOKEN"
           --output upstream.json
@@ -171,13 +171,13 @@ jobs:
             ${{ needs.validate-config.outputs.android_ndk_version }}
         run: |
           set -eu
-          template_ndk_version="$(awk -F= '$1 == "android.ndkVersion" { print $2 }' yumebox/kernel.properties | tail -n1 | tr -d '[:space:]')"
+          template_ndk_version="$(awk -F= '$1 == "android.ndkVersion" { print $2 }' yumebox/android/kernel.properties | tail -n1 | tr -d '[:space:]')"
           if [ -z "$template_ndk_version" ]; then
-            echo "::error::yumebox/kernel.properties does not pin android.ndkVersion"
+            echo "::error::yumebox/android/kernel.properties does not pin android.ndkVersion"
             exit 1
           fi
           if [ "$template_ndk_version" != "$CONFIGURED_NDK_VERSION" ]; then
-            echo "::error::NDK pin drift: .env ANDROID_NDK_VERSION=$CONFIGURED_NDK_VERSION but yumebox/kernel.properties android.ndkVersion=$template_ndk_version"
+            echo "::error::NDK pin drift: .env ANDROID_NDK_VERSION=$CONFIGURED_NDK_VERSION but yumebox/android/kernel.properties android.ndkVersion=$template_ndk_version"
             exit 1
           fi
           echo "NDK pin matches YumeBox: $template_ndk_version"
@@ -195,8 +195,8 @@ jobs:
         env:
           KERNEL_RUNTIME: ${{ matrix.channel.runtime }}
         run: >-
-          python3 yumebox/kernel/builder/kernel_builder.py verify-native-source
-          --root yumebox --runtime "$KERNEL_RUNTIME"
+          python3 yumebox/android/kernel/builder/kernel_builder.py verify-native-source
+          --root yumebox/android --runtime "$KERNEL_RUNTIME"
 
       - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c
         if: matrix.channel.runtime == 'mihomo'
@@ -225,8 +225,8 @@ jobs:
 
       - name: Configure YumeBox toolchain
         run: >-
-          python3 yumebox/kernel/builder/kernel_builder.py configure-template
-          --root yumebox --sdk "$ANDROID_SDK_ROOT"
+          python3 yumebox/android/kernel/builder/kernel_builder.py configure-template
+          --root yumebox/android --sdk "$ANDROID_SDK_ROOT"
           --ndk "${{ needs.validate-config.outputs.android_ndk_version }}"
 
       - name: Fetch selected kernel source
@@ -237,7 +237,7 @@ jobs:
           KERNEL_RUNTIME: ${{ matrix.channel.runtime }}
           KERNEL_SOURCE_DIR: ${{ matrix.channel.sourceDir }}
         run: >-
-          python3 yumebox/kernel/builder/kernel_builder.py fetch-source --root yumebox
+          python3 yumebox/android/kernel/builder/kernel_builder.py fetch-source --root yumebox/android
           --repository "$KERNEL_REPOSITORY" --ref "$KERNEL_REF"
           --token "$KERNEL_REPOSITORY_TOKEN" --expected upstream/upstream.json
           --runtime "$KERNEL_RUNTIME" --source-dir "$KERNEL_SOURCE_DIR"
@@ -245,11 +245,11 @@ jobs:
       - name: Resolve Go dependencies for selected kernel
         if: matrix.channel.runtime == 'mihomo'
         run: >-
-          python3 yumebox/kernel/builder/kernel_builder.py resolve-go-dependencies
-          --root yumebox --runtime mihomo
+          python3 yumebox/android/kernel/builder/kernel_builder.py resolve-go-dependencies
+          --root yumebox/android --runtime mihomo
 
       - name: Build ARM64 core through the selected kernel adapter
-        working-directory: yumebox
+        working-directory: yumebox/android
         env:
           EXTERNAL_MIHOMO_BRANCH: ${{ matrix.channel.id }}
           EXTERNAL_MIHOMO_SUFFIX: ${{ matrix.channel.suffix }}
@@ -263,7 +263,7 @@ jobs:
           KERNEL_RUNTIME: ${{ matrix.channel.runtime }}
           KERNEL_SOURCE_DIR: ${{ matrix.channel.sourceDir }}
           KERNEL_PATCH_DIRS: ${{ matrix.channel.patches }}
-        run: python3 scripts/native-build.py --core --runtime "$KERNEL_RUNTIME"
+        run: python3 ../scripts/android/native-build.py --core --runtime "$KERNEL_RUNTIME"
 
       - name: Record immutable source metadata
         env:
@@ -273,7 +273,7 @@ jobs:
           KERNEL_SOURCE_DIR: ${{ matrix.channel.sourceDir }}
           EXPECTED_COMMIT_FILE: ${{ github.workspace }}/upstream/upstream.json
         run: >-
-          python3 yumebox/kernel/builder/kernel_builder.py record-metadata --root yumebox
+          python3 yumebox/android/kernel/builder/kernel_builder.py record-metadata --root yumebox/android
           --abi "${{ needs.validate-config.outputs.android_abi }}"
           --repository "$KERNEL_REPOSITORY" --ref "$KERNEL_REF"
           --expected "$EXPECTED_COMMIT_FILE" --runtime "$KERNEL_RUNTIME"
@@ -284,8 +284,8 @@ jobs:
           ANDROID_ABI: ${{ needs.validate-config.outputs.android_abi }}
           CHANNEL_ID: ${{ matrix.channel.id }}
         run: >-
-          python3 yumebox/kernel/builder/kernel_builder.py copy-artifact
-          --source "yumebox/jniLibs/$ANDROID_ABI"
+          python3 yumebox/android/kernel/builder/kernel_builder.py copy-artifact
+          --source "yumebox/android/jniLibs/$ANDROID_ABI"
           --target "kernel-artifact/$CHANNEL_ID/$ANDROID_ABI"
 
       - uses: actions/upload-artifact@v7
@@ -327,16 +327,16 @@ jobs:
           ANDROID_ABI: ${{ needs.validate-config.outputs.android_abi }}
           KERNEL_RUNTIME: ${{ matrix.channel.runtime }}
         run: >-
-          python3 yumebox/kernel/builder/kernel_builder.py verify-core
+          python3 yumebox/android/kernel/builder/kernel_builder.py verify-core
           --root raw-artifacts --abi "$ANDROID_ABI" --runtime "$KERNEL_RUNTIME"
-          --config yumebox/kernel/channels.json
+          --config yumebox/android/kernel/channels.json
 
       - name: Stage verified core
         env:
           ANDROID_ABI: ${{ needs.validate-config.outputs.android_abi }}
           CHANNEL_ID: ${{ matrix.channel.id }}
         run: >-
-          python3 yumebox/kernel/builder/kernel_builder.py stage-verified-artifact
+          python3 yumebox/android/kernel/builder/kernel_builder.py stage-verified-artifact
           --root raw-artifacts --channel "$CHANNEL_ID"
           --abi "$ANDROID_ABI"
           --target "verified-artifact/$CHANNEL_ID/$ANDROID_ABI"
@@ -406,9 +406,9 @@ jobs:
           XZ_COMPRESSION_LEVEL: >-
             ${{ needs.validate-config.outputs.compression_level }}
         run: |
-          python3 yumebox/kernel/builder/kernel_builder.py package-release \
+          python3 yumebox/android/kernel/builder/kernel_builder.py package-release \
             --root verified-artifacts --output release-assets \
-            --config yumebox/kernel/channels.json \
+            --config yumebox/android/kernel/channels.json \
             --release-tag "$RELEASE_TAG" \
             --release-repository "$GITHUB_REPOSITORY" \
             --release-mode "${{ needs.validate-config.outputs.release_mode }}" \
@@ -497,6 +497,6 @@ jobs:
           RELEASE_TAG: ${{ needs.package-release.outputs.release_tag }}
           REPOSITORY: ${{ github.repository }}
         run: >-
-          python3 yumebox/kernel/builder/kernel_builder.py notify-telegram
+          python3 yumebox/android/kernel/builder/kernel_builder.py notify-telegram
           --release-name "$RELEASE_NAME" --release-tag "$RELEASE_TAG"
           --repository "$REPOSITORY"
