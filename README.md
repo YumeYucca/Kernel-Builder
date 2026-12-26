@@ -10,3 +10,5 @@ This repository only holds:
 - `.github/workflows/build-kernels.yml`: Checks out YumeBox and executes `yumebox/android/kernel/builder/kernel_builder.py` and `yumebox/scripts/android/native-build.py` to build, verify, compress, and publish all seven official kernels (`alpha`, `meta`, `smart`, `ebpf`, `concord`, `clash-rs`, `meow-rs`) or one custom kernel release.
 
 Official releases roll into the single `kernel` tag: every run replaces the kernel assets in place, updates `RELEASE_NOTES.md`, and carries forward cumulative download counts in `kernel-download-stats.json` so statistics survive asset replacement.
+
+Each channel builds and verifies independently. If a channel fails, the rolling release keeps its last compatible, checksum-verified archive when available. Other verified channels still publish, and the failed job stays visible. With no new verified cores, the release remains untouched.

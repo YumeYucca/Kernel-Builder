@@ -98,50 +98,9 @@ jobs:
           --env .env --config yumebox/android/kernel/channels.json
           --github-output "$GITHUB_OUTPUT"
 
-  detect-upstream:
-    name: Detect ${{ matrix.channel.id }} upstream
-    needs: validate-config
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        channel: ${{ fromJSON(needs.validate-config.outputs.matrix) }}
-    steps:
-      - name: Checkout YumeBox
-        uses: actions/checkout@v6
-        with:
-          repository: ${{ needs.validate-config.outputs.template_repository }}
-          ref: ${{ needs.validate-config.outputs.template_ref }}
-          path: yumebox
-          token: ${{ secrets.TEMPLATE_REPOSITORY_TOKEN || github.token }}
-          fetch-depth: 1
-
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-
-      - name: Resolve remote commit
-        env:
-          CHANNEL_ID: ${{ matrix.channel.id }}
-          KERNEL_REPOSITORY: ${{ matrix.channel.repository }}
-          KERNEL_REF: ${{ matrix.channel.ref }}
-          KERNEL_REPOSITORY_TOKEN: ${{ secrets.KERNEL_REPOSITORY_TOKEN }}
-        run: >-
-          python3 yumebox/android/kernel/builder/kernel_builder.py detect-upstream
-          --channel-id "$CHANNEL_ID" --repository "$KERNEL_REPOSITORY"
-          --ref "$KERNEL_REF" --token "$KERNEL_REPOSITORY_TOKEN"
-          --output upstream.json
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: upstream-arm64-${{ matrix.channel.id }}
-          path: upstream.json
-          if-no-files-found: error
-          compression-level: 0
-
   build-core:
     name: Build ${{ matrix.channel.id }} arm64
-    needs: [validate-config, detect-upstream]
+    needs: validate-config
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -151,11 +110,6 @@ jobs:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
       ABI_APP_LIST: ${{ needs.validate-config.outputs.android_abi }}
     steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: upstream-arm64-${{ matrix.channel.id }}
-          path: upstream
-
       - name: Checkout YumeBox
         uses: actions/checkout@v6
         with:
@@ -190,6 +144,18 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+
+      - name: Resolve remote commit
+        env:
+          CHANNEL_ID: ${{ matrix.channel.id }}
+          KERNEL_REPOSITORY: ${{ matrix.channel.repository }}
+          KERNEL_REF: ${{ matrix.channel.ref }}
+          KERNEL_REPOSITORY_TOKEN: ${{ secrets.KERNEL_REPOSITORY_TOKEN }}
+        run: >-
+          python3 yumebox/android/kernel/builder/kernel_builder.py detect-upstream
+          --channel-id "$CHANNEL_ID" --repository "$KERNEL_REPOSITORY"
+          --ref "$KERNEL_REF" --token "$KERNEL_REPOSITORY_TOKEN"
+          --output upstream.json
 
       - name: Verify YumeBox native source contract
         env:
@@ -239,7 +205,7 @@ jobs:
         run: >-
           python3 yumebox/android/kernel/builder/kernel_builder.py fetch-source --root yumebox/android
           --repository "$KERNEL_REPOSITORY" --ref "$KERNEL_REF"
-          --token "$KERNEL_REPOSITORY_TOKEN" --expected upstream/upstream.json
+          --token "$KERNEL_REPOSITORY_TOKEN" --expected upstream.json
           --runtime "$KERNEL_RUNTIME" --source-dir "$KERNEL_SOURCE_DIR"
 
       - name: Resolve Go dependencies for selected kernel
@@ -271,7 +237,7 @@ jobs:
           KERNEL_REF: ${{ matrix.channel.ref }}
           KERNEL_RUNTIME: ${{ matrix.channel.runtime }}
           KERNEL_SOURCE_DIR: ${{ matrix.channel.sourceDir }}
-          EXPECTED_COMMIT_FILE: ${{ github.workspace }}/upstream/upstream.json
+          EXPECTED_COMMIT_FILE: ${{ github.workspace }}/upstream.json
         run: >-
           python3 yumebox/android/kernel/builder/kernel_builder.py record-metadata --root yumebox/android
           --abi "${{ needs.validate-config.outputs.android_abi }}"
@@ -298,6 +264,7 @@ jobs:
   verify-core:
     name: Verify ${{ matrix.channel.id }} arm64
     needs: [validate-config, build-core]
+    if: ${{ !cancelled() && needs.validate-config.result == 'success' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -319,29 +286,31 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          name: raw-arm64-${{ matrix.channel.id }}
+          pattern: raw-arm64-${{ matrix.channel.id }}
+          merge-multiple: true
           path: raw-artifacts
 
       - name: Verify Android ELF and native entrypoint contract
+        id: verify
         env:
           ANDROID_ABI: ${{ needs.validate-config.outputs.android_abi }}
           KERNEL_RUNTIME: ${{ matrix.channel.runtime }}
-        run: >-
-          python3 yumebox/android/kernel/builder/kernel_builder.py verify-core
-          --root raw-artifacts --abi "$ANDROID_ABI" --runtime "$KERNEL_RUNTIME"
-          --config yumebox/android/kernel/channels.json
-
-      - name: Stage verified core
-        env:
-          ANDROID_ABI: ${{ needs.validate-config.outputs.android_abi }}
           CHANNEL_ID: ${{ matrix.channel.id }}
-        run: >-
-          python3 yumebox/android/kernel/builder/kernel_builder.py stage-verified-artifact
-          --root raw-artifacts --channel "$CHANNEL_ID"
-          --abi "$ANDROID_ABI"
-          --target "verified-artifact/$CHANNEL_ID/$ANDROID_ABI"
+        run: |
+          if [[ ! -d "raw-artifacts/$CHANNEL_ID" ]]; then
+            echo "::warning::No build artifact for $CHANNEL_ID"
+            exit 0
+          fi
+          python3 yumebox/android/kernel/builder/kernel_builder.py verify-core \
+            --root raw-artifacts --abi "$ANDROID_ABI" --runtime "$KERNEL_RUNTIME" \
+            --config yumebox/android/kernel/channels.json
+          python3 yumebox/android/kernel/builder/kernel_builder.py stage-verified-artifact \
+            --root raw-artifacts --channel "$CHANNEL_ID" --abi "$ANDROID_ABI" \
+            --target "verified-artifact/$CHANNEL_ID/$ANDROID_ABI"
+          echo "verified=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v7
+        if: steps.verify.outputs.verified == 'true'
         with:
           name: verified-arm64-${{ matrix.channel.id }}
           path: verified-artifact
@@ -351,6 +320,7 @@ jobs:
   package-release:
     name: Compress cores and generate release JSON
     needs: [validate-config, verify-core]
+    if: ${{ !cancelled() && needs.validate-config.result == 'success' && needs.verify-core.result != 'skipped' }}
     runs-on: ubuntu-latest
     outputs:
       release_tag: ${{ steps.release.outputs.release_tag }}
@@ -374,16 +344,36 @@ jobs:
           path: verified-artifacts
           merge-multiple: true
 
-      - name: Fetch previous release download counts
+      - name: Fetch download counts and previous builds for missing channels
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.validate-config.outputs.release_tag }}
+          RELEASE_MODE: ${{ needs.validate-config.outputs.release_mode }}
+          CHANNELS_JSON: ${{ needs.validate-config.outputs.matrix }}
         run: |
           set -eu
+          if ! compgen -G 'verified-artifacts/*/*/libmihomocore.so' > /dev/null; then
+            echo "::error::No verified kernels to publish"
+            exit 1
+          fi
           mkdir -p previous-release
           if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" > previous-release/release.json 2>/dev/null; then
             gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
               --pattern kernel-download-stats.json --dir previous-release --clobber >/dev/null 2>&1 || true
+            if [[ "$RELEASE_MODE" == official ]]; then
+              while read -r channel; do
+                [[ -d "verified-artifacts/$channel" ]] && continue
+                asset="kernel-$channel.so.xz"
+                if jq -e --arg name "$asset" 'any(.assets[]; .name == $name)' previous-release/release.json >/dev/null; then
+                  gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+                    --pattern "$asset" --dir previous-release || echo "::warning::Unable to retrieve $asset"
+                fi
+              done < <(jq -r '.[].id' <<< "$CHANNELS_JSON")
+              if compgen -G 'previous-release/*.so.xz' > /dev/null; then
+                gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+                  --pattern kernel-index.json --dir previous-release || echo "::warning::Previous index unavailable"
+              fi
+            fi
           else
             echo '{}' > previous-release/release.json
           fi
@@ -423,6 +413,7 @@ jobs:
             --compression-level "$XZ_COMPRESSION_LEVEL" \
             --previous-release-json previous-release/release.json \
             --previous-stats previous-release/kernel-download-stats.json \
+            --previous-index previous-release/kernel-index.json \
             --github-output "$GITHUB_OUTPUT"
 
       - name: Prepare clean release assets
@@ -450,6 +441,7 @@ jobs:
   publish-release:
     name: Publish GitHub release
     needs: [validate-config, package-release]
+    if: ${{ !cancelled() && needs.package-release.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
@@ -474,7 +466,7 @@ jobs:
     name: Notify Telegram
     needs: [validate-config, package-release, publish-release]
     runs-on: ubuntu-latest
-    if: always() && needs.publish-release.result == 'success'
+    if: ${{ !cancelled() && needs.publish-release.result == 'success' }}
     steps:
       - name: Checkout YumeBox
         uses: actions/checkout@v6
