@@ -3,12 +3,8 @@ name: Build Kernel Releases
 
 on:
   push:
-    paths:
-      - ".github/workflows/build-kernels.yml"
-      - ".env"
-      - ".env.example"
-  schedule:
-    - cron: "0 */4 * * *"
+    branches: [ci/kernel]
+    paths: [kernel-request.json]
   workflow_dispatch:
     inputs:
       release_mode:
@@ -75,6 +71,15 @@ jobs:
           set -eu
           repo="$(awk -F= '$1 == "TEMPLATE_REPOSITORY" { print $2 }' .env | tail -n1 | tr -d '\r[:space:]')"
           ref="$(awk -F= '$1 == "TEMPLATE_REF" { print $2 }' .env | tail -n1 | tr -d '\r[:space:]')"
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            ref=$(jq -er '.sha | select(test("^[0-9a-f]{40}$"))' kernel-request.json)
+            test "$repo" = YumeYucca/YumeBox
+            echo "INPUT_TEMPLATE_REF=$ref" >> "$GITHUB_ENV"
+            jq -er 'select(.mode == "official" or .mode == "custom") |
+              ["INPUT_RELEASE_MODE=" + .mode, "INPUT_KERNEL_REPOSITORY=" + .repository,
+               "INPUT_KERNEL_RUNTIME=" + .runtime] | .[] | if test("[[:cntrl:]]") then error("Invalid input") else . end' \
+              kernel-request.json >> "$GITHUB_ENV"
+          fi
           echo "repository=${repo:-YumeYucca/YumeBox}" >> "$GITHUB_OUTPUT"
           echo "ref=${ref:-Moe}" >> "$GITHUB_OUTPUT"
 
