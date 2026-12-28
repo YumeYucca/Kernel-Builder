@@ -44,6 +44,7 @@ jobs:
       INPUT_KERNEL_RUNTIME: ${{ inputs.kernel_runtime }}
       INPUT_RELEASE_MODE: ${{ inputs.release_mode }}
     outputs:
+      verify_only: ${{ steps.template.outputs.verify_only }}
       matrix: ${{ steps.config.outputs.matrix }}
       template_repository: ${{ steps.config.outputs.template_repository }}
       template_ref: ${{ steps.config.outputs.template_ref }}
@@ -75,6 +76,7 @@ jobs:
             ref=$(jq -er '.sha | select(test("^[0-9a-f]{40}$"))' kernel-request.json)
             test "$repo" = YumeYucca/YumeBox
             echo "INPUT_TEMPLATE_REF=$ref" >> "$GITHUB_ENV"
+            echo "verify_only=$(jq -r '.verify_only == true' kernel-request.json)" >> "$GITHUB_OUTPUT"
             jq -er 'select(.mode == "official" or .mode == "custom") |
               ["INPUT_RELEASE_MODE=" + .mode, "INPUT_KERNEL_REPOSITORY=" + .repository,
                "INPUT_KERNEL_RUNTIME=" + .runtime] | .[] | if test("[[:cntrl:]]") then error("Invalid input") else . end' \
@@ -106,6 +108,7 @@ jobs:
   build-core:
     name: Build ${{ matrix.channel.id }} arm64
     needs: validate-config
+    if: needs.validate-config.outputs.verify_only != 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -269,7 +272,7 @@ jobs:
   verify-core:
     name: Verify ${{ matrix.channel.id }} arm64
     needs: [validate-config, build-core]
-    if: ${{ !cancelled() && needs.validate-config.result == 'success' }}
+    if: ${{ !cancelled() && needs.validate-config.result == 'success' && needs.validate-config.outputs.verify_only != 'true' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
